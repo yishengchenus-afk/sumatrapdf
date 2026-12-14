@@ -1,0 +1,65 @@
+name: Translator baseline (Windows and macOS)
+
+on:
+  push:
+    branches: [translator-dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64 NG baseline
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: Build release
+        run: bun cmd/ng-build.ts -rel SumatraPDF
+      - name: Unit tests
+        run: bun cmd/ng-build.ts -rel test_util -run -- -for-ai
+      - name: Verify output
+        shell: pwsh
+        run: |
+          $exe = Get-Item out/win/rel/SumatraPDF.exe -ErrorAction Stop
+          Get-FileHash $exe.FullName -Algorithm SHA256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sumatrapdf-ng-baseline-windows-x64
+          path: out/win/rel/SumatraPDF.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS Apple Silicon NG baseline
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: Verify architecture
+        run: test "$(uname -m)" = arm64
+      - name: Build release
+        run: bun cmd/ng-build.ts -rel SumatraPDF
+      - name: Unit tests
+        run: bun cmd/ng-build.ts -dbg test_util -run -- -for-ai
+      - name: Archive application bundle
+        run: |
+          set -euo pipefail
+          test -d out/mac/rel/SumatraPDF.app
+          test -x out/mac/rel/SumatraPDF.app/Contents/MacOS/SumatraPDF
+          file out/mac/rel/SumatraPDF.app/Contents/MacOS/SumatraPDF
+          ditto -c -k --sequesterRsrc --keepParent out/mac/rel/SumatraPDF.app SumatraPDF-mac-arm64.zip
+          shasum -a 256 SumatraPDF-mac-arm64.zip
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sumatrapdf-ng-baseline-macos-arm64
+          path: SumatraPDF-mac-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
